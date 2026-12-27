@@ -3,7 +3,6 @@
 #include "capture.h"
 #include "kvm_stats.h"
 #include "kvm_config.h"
-#include <rga/im2d.h>
 #include <stdio.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -39,9 +38,10 @@ struct hw {
 #if WITH_H264
     struct pair_worker *worker;
 #endif
-    MppBuffer nv12,staging;
+    void *converter;
+    struct frame_format input;
     unsigned w,h,stride;
-    int format,avc;
+    int avc;
     MppCtx ctx;
     MppApi *api;
     MppFrame frame;
@@ -128,8 +128,7 @@ static void stop(void *ctx)
     if (e->ctx) mpp_destroy(e->ctx);
     if (e->frame) mpp_frame_deinit(&e->frame);
     if (e->cfg) mpp_enc_cfg_deinit(e->cfg);
-    if (e->nv12) mpp_buffer_put(e->nv12);
-    if (e->staging) mpp_buffer_put(e->staging);
+    if (e->converter) video_backend.converter->close(e->converter);
     free(e);
 }
 static void *start_codec(const struct encoder_params *p,int avc)
@@ -142,45 +141,28 @@ static void *start_codec(const struct encoder_params *p,int avc)
     e->w=p->width;
     e->h=p->height;
     e->stride=p->stride;
-    e->format=p->format==KVM_BGR24 ? RK_FORMAT_BGR_888 : RK_FORMAT_RGB_888;
-    size_t aligned_h=(e->h+15u)&~15u;
-    if (init(e,e->w,e->h,e->w,p->quality,p->fps,MPP_FMT_YUV420SP) ||
-        mpp_buffer_get(NULL,&e->nv12,e->w*aligned_h*3/2)) {
+    e->input=(struct frame_format){e->w,e->h,p->format,p->fps,1,{p->stride}};
+    e->converter=video_backend.converter->open(&e->input,KVM_NV12);
+    if (!e->converter || init(e,e->w,e->h,e->w,p->quality,p->fps,MPP_FMT_YUV420SP)) {
         stop(e);
         return NULL;
     }
-    mpp_frame_set_buffer(e->frame,e->nv12);
     return e;
 }
-/* RGA is synchronous. The V4L2 buffer and the MPP packet stay valid until
-    * the caller asks for the next frame. With DMA export the CPU only copies compressed data. */
-static int convert(struct hw *e,int fd)
+static int prepare(struct hw *e,const void *src,int fd,struct video_frame *out,int64_t *duration)
 {
-    rga_buffer_t x=wrapbuffer_fd_t(fd,e->w,e->h,e->stride/3,e->h,e->format);
-    rga_buffer_t y=wrapbuffer_fd_t(mpp_buffer_get_fd(e->nv12),e->w,e->h,e->w,e->h,RK_FORMAT_YCbCr_420_SP);
-    return imcvtcolor_t(x,y,x.format,y.format,IM_RGB_TO_YUV_BT601_FULL,1)==IM_STATUS_SUCCESS?0:-1;
-}
-static int prepare(struct hw *e,const void *src,int dma_fd,int64_t *duration)
-{
-    int64_t begin=kvm_us();
-    if (e->staging || dma_fd<0 || convert(e,dma_fd)<0) {
-        size_t n=(size_t)e->stride*e->h;
-        if (!e->staging) {
-            fprintf(stderr,"RGA: using staging buffer\n");
-            CHECK(mpp_buffer_get(NULL,&e->staging,n));
-        }
-        unsigned char *p=mpp_buffer_get_ptr(e->staging);
-        if (!p) return -1;
-        CHECK(mpp_buffer_sync_begin(e->staging));
-        memcpy(p,src,n);
-        CHECK(mpp_buffer_sync_end(e->staging));
-        if (convert(e,mpp_buffer_get_fd(e->staging))<0) return -1;
-    }
-    *duration=kvm_us()-begin;
-    stats_record(RGA_FRAME,0,*duration,0);
+    const struct video_frame input={
+        .layout=e->input,.plane={{src,(size_t)e->stride*e->h,fd,0}},.timestamp_us=kvm_us()
+    };
+    if (video_backend.converter->convert(e->converter,&input,out)) return -1;
+    *duration=kvm_us()-input.timestamp_us;
+    mpp_frame_set_buffer(e->frame,out->opaque);
     return 0;
-fail:
-    return -1;
+}
+static void finish(struct hw *e,struct video_frame *converted)
+{
+    mpp_frame_set_buffer(e->frame,NULL);
+    frame_release(converted);
 }
 static int encode_ready(struct hw *e,int64_t conversion,struct encoded_packet *out)
 {
@@ -205,7 +187,11 @@ static int compress_frame(void *ctx,const void *src,int fd,const void **packet,s
     struct hw *e=ctx;
     struct encoded_packet out;
     int64_t duration;
-    if (prepare(e,src,fd,&duration) || encode_ready(e,duration,&out)) return -1;
+    struct video_frame converted={0};
+    if (prepare(e,src,fd,&converted,&duration)) return -1;
+    int rc=encode_ready(e,duration,&out);
+    finish(e,&converted);
+    if (rc) return -1;
     *packet=out.data;
     *size=out.size;
     return 0;
@@ -260,10 +246,11 @@ void mpp_encode_pair(void *jpeg,void *avc,const void *src,int fd,
     struct hw *j=jpeg,*a=avc;
     int64_t duration;
     *jpg=*video=(struct encoded_packet){0};
-    if (j->w!=a->w || j->h!=a->h || prepare(j,src,fd,&duration)) return;
+    struct video_frame converted={0};
+    if (j->w!=a->w || j->h!=a->h || prepare(j,src,fd,&converted,&duration)) return;
     /* Each encoder owns a different MppFrame, both reference the same
      * read-only DMA buffer for exactly this frame. */
-    mpp_frame_set_buffer(a->frame,j->nv12);
+    mpp_frame_set_buffer(a->frame,converted.opaque);
     if (!a->worker) a->worker=worker_create(a);
     struct pair_worker *w=a->worker;
     if (w) {
@@ -282,10 +269,11 @@ void mpp_encode_pair(void *jpeg,void *avc,const void *src,int fd,
         while (w->pending) pthread_cond_wait(&w->wake,&w->mutex);
         pthread_mutex_unlock(&w->mutex);
     }
-    mpp_frame_set_buffer(a->frame,a->nv12);
+    mpp_frame_set_buffer(a->frame,NULL);
+    finish(j,&converted);
 }
 static void *start_avc(const struct encoder_params *p) { return start_codec(p,1); }
-const struct video_encoder avc_rockchip={"MPP H.264",start_avc,compress_frame,stop};
+const struct video_encoder avc_rockchip={.name="MPP H.264",.start=start_avc,.encode=compress_frame,.stop=stop};
 #endif
 static void *start(const struct encoder_params *p) { return start_codec(p,0); }
-const struct video_encoder jpeg_rockchip={"RGA + MPP",start,compress_frame,stop};
+const struct video_encoder jpeg_rockchip={.name="RGA + MPP",.start=start,.encode=compress_frame,.stop=stop};

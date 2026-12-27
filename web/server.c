@@ -66,3 +66,5 @@ int http_run(volatile sig_atomic_t *finish)
     mg_exit_library();
     return 0;
 }
+
+const struct kvm_http_ops kvm_http={http_run};

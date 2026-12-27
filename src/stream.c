@@ -58,12 +58,13 @@ static size_t read_packet(struct kvm_stream *s,struct reader *r,void **packet,in
         struct avc_cursor old=r->avc;
         size_t n=avc_wait(&r->avc,packet);
         if (!n) return 0;
-        if (r->avc.generation!=capture_generation()) {
+        const char *name=capture_source_name();
+        if (!name || r->avc.generation!=capture_generation()) {
             free(*packet);
             r->avc=(struct avc_cursor){0};
             return 0;
         }
-        r->video=(struct video_cursor){r->avc.sequence,r->avc.generation,"HDMI IN"};
+        r->video=(struct video_cursor){r->avc.sequence,r->avc.generation,name};
         *sync=before!=r->video.generation || r->avc.epoch!=old.epoch ||
               r->avc.sequence!=old.sequence+1;
         return n;

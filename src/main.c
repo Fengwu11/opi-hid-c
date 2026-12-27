@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "console.h"
-#include "runtime.h"
+#include "kvm.h"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -17,16 +16,15 @@ int main(int argc,char **argv)
     signal(SIGTERM,quit);
     signal(SIGINT,quit);
     signal(SIGPIPE,SIG_IGN);
-    int err=platform_input_open();
-    if (err) { fprintf(stderr,"HID: %s\n",strerror(err)); return 1; }
-    capture_on_demand(1);
-    int rc=runtime_start(argc==2?argv[1]:NULL);
-    if (rc) fprintf(stderr,"capture_start: %s\n",strerror(rc));
-    else {
-        rc=http_run(&finish);
-        capture_stop();
-        console_tick();
+    struct kvm_platform platform;
+    int rc=platform_init(&platform,argc==2?argv[1]:NULL);
+    if (!rc) {
+        platform.http=&kvm_http;
+        rc=kvm_init(&platform);
     }
-    platform_input_close();
+    if (!rc) rc=kvm_start();
+    if (!rc) rc=kvm_run(&finish);
+    kvm_stop();
+    if (rc) fprintf(stderr,"KVM: %s\n",strerror(rc));
     return rc?1:0;
 }

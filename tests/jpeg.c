@@ -1,14 +1,14 @@
 /* Synthetic BGR bars, no dependence on the live HDMI or USB devices. */
-#include "../video/jpeg_codec.h"
+#include "kvm_encoder.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <jpeglib.h>
 
 enum { WIDTH=1920, HEIGHT=1080 };
-static void check(const struct jpeg_codec *codec)
+static void check(const struct video_encoder *codec)
 {
-    const struct jpeg_params params={WIDTH,HEIGHT,WIDTH*3,V4L2_PIX_FMT_BGR24,82,120};
+    const struct encoder_params params={WIDTH,HEIGHT,WIDTH*3,KVM_BGR24,82,120};
     unsigned char *src=malloc(WIDTH*HEIGHT*3);
     assert(src);
     void *ctx=codec->start(&params);
@@ -52,9 +52,7 @@ static void check(const struct jpeg_codec *codec)
 }
 int main(void)
 {
-    check(&jpeg_software);
-#if WITH_MPP
-    check(&jpeg_rockchip);
-#endif
+    if (video_backend.software) check(video_backend.software);
+    if (video_backend.jpeg) check(video_backend.jpeg);
     return 0;
 }

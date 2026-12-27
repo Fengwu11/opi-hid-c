@@ -10,7 +10,7 @@ function monitor(){
   const active=avcMode?s.avc:s.jpeg.fps?s.jpeg:s.sw;
   set('mIn',(s.hdmi.fps||s.uvc.fps)+' FPS');
   set('mOut',s.published.fps+' FPS');
-  set('mCodec',avcMode?'MPP · H.264':s.jpeg.fps?'MPP · JPEG':s.sw.fps?'libjpeg':s.uvc.fps?'UVC · MJPEG':'—');
+  set('mCodec',avcMode?'@VIDEO_BACKEND@ · H.264':s.jpeg.fps?'@VIDEO_BACKEND@ · JPEG':s.sw.fps?'libjpeg':s.uvc.fps?'UVC · MJPEG':'—');
   set('mEnc',active.fps?active.fps+' FPS':'—');
   set('mConvert',active.convertMs?fmt(active.convertMs,2)+' ms':'—');
   set('mCost',active.fps?fmt(active.ms,2)+' ms':'—');

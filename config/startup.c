@@ -19,7 +19,7 @@ int startup_config(struct kvm_config *out,struct kvm_caps caps,
 {
     struct kvm_config defaults=config_defaults(caps);
     struct kvm_config current=defaults;
-    int rc=config_load(file,&current);
+    int rc=file?config_load(file,&current):0;
     if (!caps.edid) current.refresh=0;
     if (!caps.usb) current.keyboard=current.mouse=0;
     if (!caps.h264) current.codec=CODEC_MJPEG;

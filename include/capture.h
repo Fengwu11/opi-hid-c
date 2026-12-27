@@ -29,6 +29,7 @@ size_t capture_copy(void **jpeg,struct video_cursor *cursor);
 /* Same ownership as capture_copy. Wait at most timeout_ms for a new frame. */
 size_t capture_wait(void **jpeg,struct video_cursor *cursor,unsigned timeout_ms);
 const char *capture_source_name(void);
+const struct video_source *capture_active(void);
 uint64_t capture_generation(void);
 uint64_t capture_generation_for(const struct video_source *ops);
 /* Library users default to continuous JPEG. Servers opt into demand mode. */

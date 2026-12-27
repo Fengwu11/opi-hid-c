@@ -1,25 +1,20 @@
-/* Select concrete encoders here. No platform SDK headers in the scheduler. */
-#include "encoder.h"
 #include "pipeline.h"
+#include "kvm_platform.h"
 #include "kvm_config.h"
 #include <stdlib.h>
 #include <string.h>
 
-const struct encoder_backend video_backend={
-    .software=&jpeg_software,
-#if WITH_MPP
-    .jpeg=&jpeg_rockchip,
-#if WITH_H264
-    .avc=&avc_rockchip,
-    .pair=mpp_encode_pair,
-#endif
-#endif
-};
-
 void pipeline_init(struct encode_pipeline *p,struct encoder_params input,unsigned source_fps,const char *mode)
 {
     *p=(struct encode_pipeline){.source=&video_hdmi,.input=input};
-    p->forced=mode && !strcmp(mode,"mpp");
+    p->backend=kvm_encoders();
+    if (!p->backend) p->backend=&video_backend;
+    p->avc.is_avc=1;
+    p->layout=(struct frame_format){input.width,input.height,input.format,
+                                    source_fps,1,{input.stride}};
+    p->forced=mode && (!strcmp(mode,"hw") ||
+                   (p->backend->force_mode && !strcmp(mode,p->backend->force_mode)));
+    p->bitrate=config_encoder()?config_encoder()->bitrate:16000000;
     p->software=mode && !strcmp(mode,"sw");
     p->jpeg.fps=input.fps;
     p->jpeg.unpaced=input.fps>=source_fps;

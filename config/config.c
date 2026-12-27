@@ -13,7 +13,7 @@ const struct kvm_config *config_encoder(void) { return configured?&options:NULL;
 struct kvm_config config_defaults(struct kvm_caps caps)
 {
     return (struct kvm_config){
-        .fps=caps.mpp?120:45,.quality=82,.h264_fps=60,.bitrate=16000000,
+        .fps=caps.accelerated?120:45,.quality=82,.h264_fps=60,.bitrate=16000000,
         .refresh=caps.edid?120:0,.keyboard=caps.usb,.mouse=caps.usb};
 }
 int config_valid(const struct kvm_config *c,struct kvm_caps caps)

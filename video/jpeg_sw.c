@@ -10,6 +10,8 @@
 struct sw {
     unsigned w,h,stride,fourcc;
     unsigned quality;
+    const unsigned char *chroma;
+    unsigned chroma_stride;
     struct jpeg_compress_struct enc;
     struct jpeg_error_mgr errors;
     jmp_buf abort_encode;
@@ -71,7 +73,8 @@ static JSAMPROW scanline(struct sw *r,const unsigned char *src,unsigned y)
     /* Contiguous NV12/16/24, limited-range BT.709. */
     int full=r->fourcc==KVM_NV24;
     unsigned cy=r->fourcc==KVM_NV12?y/2:y;
-    const unsigned char *uv=src+(size_t)r->stride*(r->h+cy*(full?2:1));
+    const unsigned char *uv=r->chroma?r->chroma+(size_t)cy*r->chroma_stride:
+        src+(size_t)r->stride*(r->h+cy*(full?2:1));
     for (unsigned x=0;x<r->w;x++) {
         unsigned i=full?2*x:(x&~1u);
         int l=298*(line[x]-16)+128, u=uv[i]-128,v=uv[i+1]-128;
@@ -100,6 +103,8 @@ static int encode(struct sw *r,const void *src)
 
 static void *start(const struct encoder_params *p)
 {
+    if (p->format!=KVM_RGB24 && p->format!=KVM_BGR24 &&
+        p->format!=KVM_NV12 && p->format!=KVM_NV16 && p->format!=KVM_NV24) return NULL;
     struct sw *r=calloc(1,sizeof *r);
     if (!r) return NULL;
     r->w=p->width;
@@ -128,4 +133,16 @@ static int compress_frame(void *ctx,const void *src,int dma_fd,const void **jpeg
     stats_record(SW_JPEG,r->length,kvm_us()-begin,0);
     return 0;
 }
-const struct video_encoder jpeg_software={"libjpeg",start,compress_frame,stop};
+static int compress_planes(void *ctx,const struct video_frame *f,struct encoded_packet *out)
+{
+    struct sw *r=ctx;
+    if (!f->plane[0].data || (f->layout.planes==2 && !f->plane[1].data)) return -1;
+    r->chroma=f->layout.planes==2?f->plane[1].data:NULL;
+    r->chroma_stride=f->layout.stride[1];
+    int rc=compress_frame(ctx,f->plane[0].data,-1,&out->data,&out->size);
+    r->chroma=NULL;
+    return rc;
+}
+const struct video_encoder jpeg_software={
+    .name="libjpeg",.start=start,.encode=compress_frame,.stop=stop,.encode_frame=compress_planes
+};

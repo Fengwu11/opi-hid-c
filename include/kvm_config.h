@@ -6,7 +6,7 @@ enum codec_mode { CODEC_MJPEG, CODEC_H264 };
 struct kvm_config {
     unsigned source,codec,fps,quality,h264_fps,bitrate,refresh,keyboard,mouse;
 };
-struct kvm_caps { int hdmi,uvc,mpp,h264,usb,edid; };
+struct kvm_caps { int hdmi,uvc,accelerated,h264,usb,edid; };
 #define CONFIG_MAX 2048
 const char *config_source(unsigned id);
 const char *config_codec(unsigned id);

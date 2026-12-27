@@ -2,6 +2,10 @@
 
 通过浏览器查看 HDMI IN 或 UVC 采集画面，并使用 USB HID 控制被连接设备的键盘和鼠标。支持 MJPEG 与 H.264。本工程使用 C11 和 Make，编译、切换 USB 模式、发送 HID 报告和测试均不依赖 Python。已适配 Orange Pi 5 Plus 的原厂 Jammy 5.10.160-rockchip-rk3588 系统。
 
+## 平台移植
+
+参见 [HAL 移植指南](docs/PORTING.md)、[无硬件测试平台](tests/mock/port.mk) 和 [独立 C 调用示例](examples/embed.c)。如使用原有香橙派配置，运行 make web 即可。新平台可以通过 PORT_MK 在工程外提供实现。
+
 ## 网页控制台
 
 在浏览器输入板卡的局域网地址，例如 `http://192.168.1.100/`。实际地址以板上 `ip -br -4 addr` 为准。默认监听所有 IPv4 网卡的 80 端口，使用网卡本身的 IP 访问，无需电脑转发。默认关闭密码登录。直连私有 IPv4 子网（含同网段的虚拟网络）内的设备均可查看画面、控制键鼠、修改设置。HTTP 与 WebSocket 数据未加密。只在可信网络使用，勿做公网端口映射。
@@ -69,7 +73,7 @@
 | include/kvm_stats.h、src/kvm_stats.c | 独立的 C 统计接口。业务调用 stats_snapshot 获取快照，不依赖 HTTP、USB 或 MPP。 |
 | include/kvm_platform.h、platform/linux.c | 提供输入设备、探测函数、EDID、USB 设备和配置路径。程序入口只负责启动、停止及信号处理。 |
 | config/startup.c、src/runtime.c | 前者按默认值、配置文件和启动参数的顺序读取配置。后者串行应用更改并在失败时回滚。 |
-| include/kvm_encoder.h、video/backends.c | 编码接口和像素格式独立于 Linux 头文件。后端表指定软件 JPEG、硬件 JPEG、H.264 和可选双路编码函数。原有 video/encoder.h、jpeg_codec.h 保留兼容。 |
+| include/kvm_encoder.h、platform/*/codecs.c | 编码接口和像素格式独立于 Linux 头文件。后端表指定软件 JPEG、硬件 JPEG、H.264 和可选双路编码函数。原有 video/encoder.h、jpeg_codec.h 保留兼容。 |
 | include/kvm_stream.h、src/stream.c | 每个观看端对应一个推流线程，负责订阅、发送窗口、画面标识和退出清理。回调传递视频源信息及二进制帧。 |
 | video/pipeline.c | 根据 MJPEG 和 H.264 的订阅分别开关编码器和限帧。双路同帧调用共享格式转换，H.264 失败时可独立重试。 |
 | include/avc_stream.h、src/avc_stream.c | 独立的 Annex B 顺序队列，最多保留 16 帧。新订阅或队列溢出等待包含 SPS、PPS 的 IDR，调用者释放返回的副本。 |
@@ -168,8 +172,8 @@ KVM_SOURCE 默认 auto，强制模式只尝试指定源。KVM_HDMI 可覆盖按 
 
 ### C 模块边界
 
-* include/capture.h 与 src/capture.c 实现进程内单个输入管理器，使用 POSIX 线程和单调时钟。移植已有输入时，实现 video_source 的 open/read/close，在 platform/linux.c 绑定对应驱动并更新 Makefile。src/runtime.c 按 HDMI 优先、UVC 备用的顺序组装输入列表。read 返回 1 表示 JPEG 可借用至下次读取或关闭，0 表示跳帧或短超时，负数表示应重新打开。每个观看端持有独立的 video_cursor。切源会改变 generation。
-* video/v4l.c 处理 V4L2 MMAP 单平面与多平面接口（一个连续内存平面）。video/hdmi.c 用时序和可选 extcon 状态检测 HDMI，通过 video/pipeline.c 调用选定的编码器。移植时按 include/kvm_encoder.h 实现 start、encode、stop，在 video/backends.c 和 Makefile 中选择实现。共享像素转换的双路编码可通过 pair 回调提供。实测格式为 BGR24 1080p60。另有 RGB24 和连续 NV12/16/24 转换路径，NV 按 BT.709 有限范围处理，尚未实机验证。暂不支持隔行或独立多内存平面。不同厂商可替换整个输入适配器，无需使用 Rockchip SDK。
+* include/capture.h 与 src/capture.c 实现进程内单个输入管理器，使用 POSIX 线程和单调时钟。移植已有输入时，实现 video_source 的 open/read/close，在独立平台文件中绑定对应驱动并通过 PORT_MK 引入。src/runtime.c 按 HDMI 优先、UVC 备用的顺序组装输入列表。read 返回 1 表示 JPEG 可借用至下次读取或关闭，0 表示跳帧或短超时，负数表示应重新打开。每个观看端持有独立的 video_cursor。切源会改变 generation。
+* platform/common/v4l.c 处理 V4L2 MMAP 单平面与多平面接口（一个连续内存平面）。platform/common/v4l_input.c 读取视频时序，platform/rockchip/input.c 探测板载接收器与 extcon 状态。video/hdmi.c 管理帧的获取和归还，通过 video/pipeline.c 调用选定的编码器。移植时按 include/kvm_encoder.h 实现编码器，在独立的 port.mk 里设置 CODECS_SRC。共享像素转换的双路编码可通过 pair 回调提供。实测格式为 BGR24 1080p60。另有 RGB24 和连续 NV12/16/24 转换路径，NV 按 BT.709 有限范围处理，尚未实机验证。当前 V4L2 接收器只采集逐行、单内存平面的图像。HAL 可表示最多四个平面。不同厂商可替换整个输入适配器，无需使用 Rockchip SDK。
 * src/console.c 处理控制权、超时、按键释放及过期输入。通过 console_init 注入 kvm_hid 或传 NULL 设为只读。每条控制连接持有一个 viewer，定期调用 console_tick，断开调用 console_disconnect。CivetWeb 依赖集中在 web 目录。
 * 更换传输实现时，使用 stream_open 绑定源信息和帧发送回调。回调在推流线程执行，数据只在回调期间有效，成功返回非零。由连接所属线程串行调用 stream_ack 和 stream_visible，在客户端确认画面后通过 stream_displayed 关联控制会话。先调用 stream_close 等待推流线程退出，再释放回调上下文。内存示例见 tests/stream.c。
 * USB=0 不编入 Linux HID 设备访问层。报告编码保留在核心库，方便业务注入自有发送回调。非 POSIX 平台还需替换线程、锁和计时。板级初始化与业务逻辑彼此独立。
@@ -254,7 +258,7 @@ int send_example(void)
 
 已有板端工程从 Ubuntu Jammy 的 ARM64 软件包中提取了 CivetWeb 1.15 头文件和动态库到 build/deps/usr，未全局安装。源码包不包含这些二进制依赖。新设备需有 C11 编译器、Make、Linux V4L2 头文件、systemd、sudo、openssl 命令、md5sum、acl 和启用 WebSocket 的 libcivetweb-dev。可在软件源正常的 Ubuntu 上安装依赖后运行 `make web`。默认 `make` 仍只构建 HID 工具。
 
-* video/uvc.c 直接采集 MJPEG，默认请求 1920×1080、20 FPS。采集卡按 by-id 选择 index0，index1 是元数据节点。启用 HDMI 时还需 libjpeg-dev，建议 libjpeg-turbo。
+* platform/common/uvc.c 直接采集 MJPEG，默认请求 1920×1080、20 FPS。采集卡按 by-id 选择 index0，index1 是元数据节点。启用 HDMI 时还需 libjpeg-dev，建议 libjpeg-turbo。
 * web/server.c 通过 [CivetWeb C 接口](https://github.com/civetweb/civetweb/blob/v1.15/include/civetweb.h) 提供根页面及统计 API。web/transport.c 注册 /video、/h264、/control 和旧版 /console WebSocket。web/access.c 管理网卡地址、同网段检查、可选的 Digest 登录和 WebSocket 会话。Host 必须为板上当前的 IPv4 地址，浏览器 Origin 必须与访问地址一致。使用单一控制会话、断线释放与超时保护。浏览器无法直接在香橙派执行 shell。视频帧更新只说明采集卡在输出，不保证 HDMI 有有效画面。
 * web/index.html 包含显示、焦点控制和物理键映射。二进制上行是 8 字节键盘或 6 字节绝对鼠标报告，默认视频下行为 JPEG，H.264 下行每条二进制消息对应一个 Annex B 访问单元。鼠标报告依次是按键掩码、X 与 Y 各两个小端字节、有符号相对滚轮。旧版 V 请求画面，R 释放，P 保活，Esc 和 Shift 均通过标准键盘报告传送。
 

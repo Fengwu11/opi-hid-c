@@ -56,13 +56,18 @@ static void expire(void)
 {
     if (active && clock_ms()-stamp>=STALE_MS) select_source(NULL);
 }
-const char *capture_source_name(void)
+const struct video_source *capture_active(void)
 {
     pthread_mutex_lock(&lock);
     expire();
-    const char *name=active?active->input.ops->name:NULL;
+    const struct video_source *name=active?active->input.ops:NULL;
     pthread_mutex_unlock(&lock);
     return name;
+}
+const char *capture_source_name(void)
+{
+    const struct video_source *ops=capture_active();
+    return ops?ops->name:NULL;
 }
 uint64_t capture_generation(void) { return capture_generation_for(NULL); }
 uint64_t capture_generation_for(const struct video_source *ops)

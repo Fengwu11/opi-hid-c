@@ -61,10 +61,15 @@ int cam_start(struct camera *c)
     c->streaming=1;
     return 0;
 }
-int cam_read(struct camera *c,const void **buf,size_t *size)
+int cam_release(struct camera *c)
 {
     if (c->held>=0 && queue(c,(unsigned)c->held)<0) return -1;
     c->held=-1;
+    return 0;
+}
+int cam_read(struct camera *c,const void **buf,size_t *size)
+{
+    if (cam_release(c)<0) return -1;
     struct pollfd pfd={.fd=c->fd,.events=POLLIN|POLLPRI};
     int rc=poll(&pfd,1,200);
     if (!rc || (rc<0 && errno==EINTR)) return 0;
