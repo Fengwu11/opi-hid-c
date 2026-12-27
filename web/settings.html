@@ -1,0 +1,41 @@
+<dialog id="settings" aria-labelledby="settingsTitle">
+ <form id="prefs">
+  <div class="drawerHead"><div><b id="settingsTitle">设备设置</b><div class="small" id="cfgLive">读取设备状态…</div></div>
+   <button type="button" id="cfgClose" aria-label="关闭设置">×</button></div>
+  <div class="drawerBody">
+   <fieldset id="cfgInputs" disabled>
+    <legend>视频输入</legend>
+    <label>输入源<select id="cfgSource">
+     <option value="auto">自动 · HDMI 优先</option>
+     <option value="hdmi">仅 HDMI IN</option><option value="uvc">仅 UVC</option>
+    </select></label>
+    <label id="refreshRow">HDMI 首选刷新率<select id="cfgHz"><option value="120">120 Hz</option><option value="60">60 Hz</option></select></label>
+    <p class="small" id="inputHelp"></p>
+   </fieldset>
+   <fieldset id="cfgVideo" disabled>
+    <legend>HDMI 编码</legend>
+    <label id="codecRow">默认编码<select id="cfgCodec"><option value="mjpeg">MJPEG</option><option value="h264">H.264</option></select></label>
+    <div id="jpegFields">
+     <label>帧率上限<span><input id="cfgFps" type="number" min="1" max="120" required> FPS</span></label>
+     <label>JPEG 画质<span><input type="range" id="cfgQuality" min="30" max="95"><output id="qualityText"></output></span></label>
+    </div>
+    <div id="avcFields">
+     <label>帧率上限<span><input id="cfgAvcFps" type="number" min="1" max="120" required> FPS</span></label>
+     <label>目标码率<span><input id="cfgRate" type="number" min="1" max="80" required> Mbps</span></label>
+    </div>
+   </fieldset>
+   <fieldset id="cfgUsb" disabled>
+    <legend>USB 键鼠</legend>
+    <label>允许键盘输入<input type="checkbox" role="switch" id="cfgKeyboard"></label>
+    <label>允许鼠标输入<input type="checkbox" role="switch" id="cfgMouse"></label>
+    <p class="small">开关影响所有连接，关闭两项后只能观看。</p>
+   </fieldset>
+   <div id="accessHint" class="small"></div>
+  </div>
+  <div class="drawerBottom">
+   <div id="cfgMessage" role="status"></div>
+   <div class="drawerActions"><button type="button" id="cfgReset" disabled>恢复默认</button>
+    <button type="submit" id="cfgSave" disabled>保存并应用</button></div>
+  </div>
+ </form>
+</dialog>

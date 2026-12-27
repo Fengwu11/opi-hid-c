@@ -1,0 +1,29 @@
+#settings{padding:0;border:0;border-left:1px solid #353e49;background:#141920;color:#f0f4fa;box-shadow:-10px 0 46px #0007;margin:0 0 0 auto;width:min(390px,100vw);max-width:100%;max-height:100dvh;height:100dvh}
+#settings::backdrop{background:#02050a70}
+#settings [hidden]{display:none}
+#prefs{display:flex;flex-direction:column;height:100%;font-size:14px}
+#prefs .drawerHead,#prefs .drawerActions,#prefs label,#prefs span{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#prefs .drawerHead,#prefs .drawerBottom{padding:14px 22px;background:#191f28}
+#prefs .drawerHead{border-bottom:1px solid #323945}
+#prefs .drawerBody{padding:0 22px 16px;overflow-y:auto;flex:1}
+#prefs .drawerBottom{border-top:1px solid #323945}
+#prefs .small{font-size:12px;line-height:1.6;color:#aab8ca;margin:6px 0 0}
+#prefs fieldset{border:0;padding:0 0 10px;min-width:0;margin:0 0 4px;border-bottom:1px solid #303845}
+#prefs legend{font-size:13px;font-weight:600;color:var(--hot);padding:13px 0 4px}
+#prefs label{min-height:39px;color:#e0e7ed}
+#prefs select,#prefs input[type=number]{color:#eff4ff;border:1px solid #414c59;background:#1d2530;border-radius:7px;padding:7px 8px;font:inherit}
+#prefs select{width:166px}#prefs input[type=number]{width:82px}
+#prefs span{font:13px ui-monospace,Consolas,monospace;color:#c7d0df}
+#prefs input[type=range]{width:118px;accent-color:var(--hot)}
+#prefs input[type=checkbox]{appearance:none;width:38px;height:22px;background:#435060;cursor:pointer;border-radius:20px;margin:0;padding:3px}
+#prefs input[type=checkbox]:checked{background:var(--hot)}
+#prefs input[type=checkbox]:before{display:block;content:'';width:16px;height:16px;border-radius:50%;background:white}
+#prefs input[type=checkbox]:checked:before{transform:translateX(16px);background:#362213}
+#cfgClose{font-size:20px;padding:0;width:32px;border-color:transparent;background:transparent}
+#cfgMessage{font-size:12px;line-height:1.5;margin-bottom:12px;color:#ffd0a2;min-height:18px}
+#cfgSave{background:var(--hot);color:#251607;font-weight:600;border:0;min-width:134px}
+#prefs button:disabled{opacity:.45;cursor:default}
+#cfgOpen[aria-expanded=true]{border-color:var(--hot)}
+@media(max-width:720px){#native,header b span,.logo{display:none}header{gap:6px;padding-inline:9px}.tools{border:0;margin:0;padding:0;gap:5px}button{padding-inline:8px}}
+@media(max-width:545px){header b,.stats{display:none}}
+@media(max-width:365px){#live{font-size:0}#live:before{margin:0}#prefs .drawerBody{padding-inline:12px}}

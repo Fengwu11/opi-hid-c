@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orange Pi · KVM 控制台</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--bg:#0e1116;--line:#303640;--dim:#a6afbc;--hot:#ff9958;--ok:#59dba8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef2f6;font:14px system-ui,"Microsoft YaHei",sans-serif}
+main{display:flex;flex-direction:column;height:100dvh;min-height:380px}
+header,footer,.tools,button,.stats{display:flex;align-items:center;gap:10px}
+header{height:58px;flex:none;padding:0 24px;background:#171b22;border-bottom:1px solid var(--line)}
+.logo{background:var(--hot);display:grid;place-items:center;width:31px;height:31px;border-radius:8px;color:#21150e}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.logo svg{width:22px;height:22px;stroke-width:2.1}
+b{font-size:16px;letter-spacing:.1px}.grow{flex:1}.dim,.stats,footer{color:var(--dim)}
+.stats{font:12px ui-monospace,Consolas,monospace;gap:18px}
+#live{font-size:13px;color:var(--hot)}#live:before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;background:currentColor;margin-right:7px;vertical-align:2px}
+#live.on{color:var(--ok)}.tools{margin-left:8px;padding-left:18px;border-left:1px solid var(--line)}
+button{font:inherit;color:inherit;border:1px solid #373e49;border-radius:7px;background:#1c222b;min-height:35px;padding:0 13px}
+button{cursor:pointer;justify-content:center;gap:7px;white-space:nowrap;font-size:13px}
+button:hover{background:#303845}
+button:focus-visible{outline:2px solid var(--hot);outline-offset:1px}
+#screen{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:#050609;border-block:1px solid var(--line);overflow:auto;outline:none}
+#screen.armed{box-shadow:inset 0 0 0 2px var(--hot)}
+#screen :is(canvas,video){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#screen.native :is(canvas,video){width:auto;height:auto;max-width:none;max-height:none;margin:0}
+#cover{z-index:2;color:#d4dae1;background:#171b22ed;padding:12px 19px;border-radius:8px;border:1px solid var(--line)}
+#screen{touch-action:none;user-select:none}
+#screen.armed::after{content:"";position:absolute;inset:0;pointer-events:none;outline:2px solid var(--hot);outline-offset:-2px}
+#screen.armed:not(.noMouse) :is(canvas,video){cursor:none}
+#screen video{pointer-events:none}
+#screen.armed:not(.noMouse){cursor:none}
+#metrics div[hidden]{display:none}
+footer{padding:8px 22px;justify-content:space-between;font-size:12px;min-height:31px}
+#note{color:#f6bc96}#screen:fullscreen{background:black}
+@media(max-width:820px){.wide{display:none}header,footer{padding-inline:10px;gap:6px}button{padding-inline:9px}.tools{margin-left:4px;padding-left:10px;gap:6px}.stats{gap:6px}b{font-size:14px}}
+@media(max-width:560px){#res{display:none}header{height:50px}.tools{border:0;padding:0}.logo{width:26px;height:26px}button{padding-inline:7px;gap:4px}}
+@media(max-width:435px){.stats{display:none}#full svg{display:none}}
+@media(max-width:350px){.logo{display:none}}
+button[hidden],#metrics[hidden]{display:none}
+#metrics{position:fixed;right:16px;top:64px;z-index:5;background:#141920fa;border:1px solid #353e49;box-shadow:0 12px 40px #0007;border-radius:12px;padding:14px 18px 18px;width:min(310px,94vw);max-height:calc(100dvh - 76px);overflow:auto}
+#metrics div{display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.8;font-size:13px;color:#b7c3d0}
+#metrics strong{font:13px ui-monospace,Consolas,monospace;color:#f0f4f8}
+#metrics h3{margin:10px 0 4px;padding-top:9px;border-top:1px solid #313946;color:var(--hot);font-size:12px;font-weight:600}
+#metrics b{color:white}#mState{margin-left:auto}#closeStats{min-height:26px;padding:0 7px;font-size:17px}
+#toggleStats[aria-expanded=true]{border-color:var(--hot);color:var(--hot)}
+@media(max-width:650px){#native,header b span,.logo{display:none}.tools{gap:4px;margin:0;padding:0;border:0}header{padding-inline:8px;gap:6px}button{padding:0 8px}}
+@media(max-width:480px){header b,.stats{display:none}}
+/* settings-styles */
+</style>
+<main>
+<header>
+<div class="logo"><svg viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6"/></svg></div>
+<b>Orange Pi <span style="color:#ff9958">KVM</span></b><span class="dim wide">/　5 Plus</span>
+<div class="grow"></div>
+<div class="stats"><span id="source">—</span><span id="res">—</span><span id="fps">— FPS</span></div>
+<span id="live">正在连接</span>
+<div class="tools">
+<button id="toggleStats" aria-expanded="false" aria-controls="metrics">统计</button>
+<button id="cfgOpen" aria-haspopup="dialog" aria-expanded="false">设置</button>
+<button id="native">原始尺寸</button>
+<button id="full"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>全屏</button>
+</div>
+</header>
+<div id="screen" tabindex="0"><canvas width="1920" height="1080" aria-label="HDMI 实时画面"></canvas><div id="cover">正在等待视频输入…</div></div>
+<footer><span id="note" role="status">点击画面即可操作键盘和鼠标</span><span class="wide">Esc 发送至目标　·　Ctrl + Alt 释放键鼠</span></footer>
+</main>
+<!-- settings-markup -->
+<aside id="metrics" hidden aria-label="实时统计">
+<div class="title"><b>实时统计</b><small id="mState">最近 1 秒</small><button id="closeStats" aria-label="关闭统计">×</button></div>
+<h3>设备 · 所有连接</h3>
+<div><span>采集</span><strong id="mIn">—</strong></div>
+<div><span>MJPEG 发布</span><strong id="mOut">—</strong></div>
+<div><span>H.264 输出</span><strong id="mH264">—</strong></div>
+<div><span>视频总发送</span><strong id="mTx">—</strong></div>
+<div><span>视频连接</span><strong id="mView">—</strong></div>
+<h3>当前编码</h3>
+<div><span>编码器</span><strong id="mCodec">—</strong></div>
+<div><span>编码帧率</span><strong id="mEnc">—</strong></div>
+<div><span>格式转换</span><strong id="mConvert">—</strong></div>
+<div><span>单帧编码</span><strong id="mCost">—</strong></div>
+<h3>本页 · 浏览器</h3>
+<div><span>接收</span><strong id="mRx">—</strong></div>
+<div><span id="drawLabel">绘制</span><strong id="mDraw">—</strong></div>
+<div><span>视频码率</span><strong id="mRate">—</strong></div>
+<div><span>控制往返 RTT</span><strong id="mRtt">—</strong></div>
+<div id="avcCalls" hidden><span>视频回调</span><strong id="mCalls">—</strong></div>
+<div id="avcDrop" hidden><span>浏览器报告丢帧</span><strong id="mVideoDrop">—</strong></div>
+<div id="jpegTime"><span>JPEG 解码</span><strong id="mDecode">—</strong></div>
+<div id="jpegSkip"><span>JPEG 排队丢弃</span><strong id="mDrop">—</strong></div>
+</aside>
+<script>
+'use strict';
+// avc-module
+// stats-module
+// settings-module
+const $=id=>document.getElementById(id),screenEl=$('screen'),cv=document.querySelector('canvas');
+let surface=cv,frameWidth=cv.width,frameHeight=cv.height;
+let readonly=false,ws,arm=false,last=0,count=0,mark=performance.now(),mods=0,buttons=0;
+const keys=new Set(),note=s=>$('note').textContent=s;
+const active=()=>ws&&ws.readyState===1, live=()=>active()&&last>0&&performance.now()-last<1600;
+function status(){
+ const yes=live();
+ $('live').classList.toggle('on',yes);
+ $('live').textContent=yes?'实时':active()?'等待视频':'连接中';
+ $('cover').hidden=yes;
+ $('cover').textContent=active()?'等待采集帧…':'连接断开，正在重试…';
+ if(!yes){$('res').textContent=$('source').textContent='—';$('fps').textContent='— FPS'}
+ if(!yes&&arm)release();
+}
+function put(data){if(active())ws.send(data)}
+let pending=null,raf=0,dragId=null;
+function renderMode(){
+ screenEl.classList.toggle('armed',arm);screenEl.classList.toggle('noMouse',!mouseEnabled);
+ note(readonly?'仅观看 · USB 键鼠已禁用':arm?'已接管 · 移出画面或按 Ctrl + Alt 释放':'点击画面即可操作键盘和鼠标');
+}
+function release(){
+ cancelAnimationFrame(raf);raf=0;pending=null;
+ const id=dragId;dragId=null;
+ if(id!==null&&screenEl.hasPointerCapture(id))screenEl.releasePointerCapture(id);
+ keys.clear();mods=buttons=0;arm=false;
+ put('R');renderMode();
+}
+let avcMode=false,keyboardEnabled=true,mouseEnabled=true;
+const meter=monitor();
+configuration();
+let leaving=false;
+function fallback(reason){
+ if(leaving)return;leaving=true;release();
+ try{sessionStorage.setItem('kvm.reason',reason)}catch{}
+ location.replace('/?codec=mjpeg');
+}
+function connect(){
+ if(avcMode&&(!window.MediaSource||!HTMLVideoElement.prototype.requestVideoFrameCallback))return fallback('浏览器不支持 H.264 预览');
+ const url='ws://'+location.host;
+ const s=ws=new WebSocket(url+'/control'),v=new WebSocket(url+(avcMode?'/h264':'/video'));
+ let player=null,opened=performance.now(),qualityStart=null;
+ if(avcMode)v.binaryType='arraybuffer';
+ const watch=avcMode?setInterval(()=>{if(!document.hidden&&performance.now()-Math.max(last,opened)>5500)fallback('H.264 未收到有效画面')},500):0;
+ let decoding=false,queued=null,epoch=0,closed=false,seen=-Infinity;
+ const visibility=()=>{if(!document.hidden)opened=performance.now();if(v.readyState===1)v.send(document.hidden?'H':'S')};
+ document.addEventListener('visibilitychange',visibility);
+ const heartbeat=setInterval(()=>{
+  if(v.readyState===1)v.send(document.hidden?'H':'S');
+  if(s.readyState===1){s.send('D');if(!arm)s.send('R')}
+ },3000);
+ const disconnect=()=>{
+  if(closed)return;
+  closed=true;queued=null;epoch++;last=0;release();
+  clearInterval(watch);player?.stop();clearInterval(heartbeat);document.removeEventListener('visibilitychange',visibility);
+  s.close();v.close();status();
+  if(avcMode&&!leaving){fallback('H.264 通道已断开');return}
+  // A restarted server invalidates the old WebSocket session cookie.
+  setTimeout(async()=>{
+   try{
+    const auth=await fetch('/',{cache:'no-store'});
+    if(auth.status===401){note('请刷新页面重新登录');return}
+   }catch{}
+   connect();
+  },1300);
+ };
+ function paint(pic,width,height,frames=1){
+   if(closed||v.readyState!==1)return;
+   if(!width||!height)return;
+   if(!last&&avcMode){
+    const q=pic.getVideoPlaybackQuality?.();
+    qualityStart=q?q.totalVideoFrames-q.droppedVideoFrames:null;
+    mark=performance.now();count=0;
+   }
+   if(!avcMode){
+    if(cv.width!==width||cv.height!==height){cv.width=width;cv.height=height}
+    cv.getContext('2d').drawImage(pic,0,0);
+   }
+   meter.paint(frames);
+   if(!last||!$('cover').hidden||width!==frameWidth||height!==frameHeight){
+    $('source').textContent=s.source||'—';
+    $('res').textContent=width+' × '+height;
+   }
+   frameWidth=width;frameHeight=height;
+   if($('note').textContent==='画面解码失败')renderMode();
+   last=performance.now();count+=frames;
+   if(last-seen>300 && s.readyState===1){s.send('F'+s.handle);seen=last}
+   if(last-mark>1000){
+    // Prefer the browser's non-dropped frame count. Callback frequency
+    // alone undercounts native video on a busy main thread.
+    const q=avcMode?pic.getVideoPlaybackQuality?.():null;
+    const good=q?q.totalVideoFrames-q.droppedVideoFrames:null;
+    const shown=good!=null&&qualityStart!=null&&good>=qualityStart?good-qualityStart:count;
+    $('fps').textContent=Math.round(1000*shown/(last-mark))+' FPS';
+    qualityStart=good;mark=last;count=0;
+   }
+   if(!$('cover').hidden)status();
+
+ }
+ const draw=async frame=>{
+  decoding=true;
+  try{
+   const t=performance.now(),pic=await createImageBitmap(frame.blob);
+   meter.decode(performance.now()-t);
+   if(closed||frame.epoch!==epoch||v.readyState!==1){pic.close();return}
+   paint(pic,pic.width,pic.height);pic.close();
+  }catch{if(s===ws&&!live())note('画面解码失败')}
+  finally{
+   decoding=false;
+   if(queued&&!closed){const newer=queued;queued=null;draw(newer)}
+  }
+ };
+ s.onclose=v.onclose=disconnect;
+ v.onopen=visibility;
+ s.onopen=()=>{if(last&&s.handle)s.send('F'+s.handle)};
+ s.onmessage=e=>{
+  if(e.data==='T'){meter.pong();return}
+  if(/^D[01][01]$/.test(e.data)){
+   const k=e.data[1]==='1',m=e.data[2]==='1';
+   if(k!==keyboardEnabled||m!==mouseEnabled){keyboardEnabled=k;mouseEnabled=m;readonly=!k&&!m;release()}
+   return;
+  }
+  if(closed||e.data==='ok')return;
+  release();note(({busy:'另一页面正在控制',stale:'画面已过期，请稍后重试',disabled:'该输入设备已停用，请检查设置',error:'HID 写入失败，请检查 USB 连接'})[e.data]||'操作失败');
+  status();
+ };
+ v.onmessage=e=>{
+  if(closed)return;
+  if(typeof e.data==='string'){
+   if(!e.data.startsWith('source:'))return;
+   epoch++;queued=null;seen=-Infinity;
+   const [,access,handle,name,codec,w,h,fps]=e.data.split(':');
+   if(avcMode){
+    if(codec!=='avc')return fallback('视频格式不匹配');
+    player?.stop();
+    try{player=avcPlayer(+w,+h,+fps,paint,fallback);surface=player.element}catch(e){return fallback(e.message)}
+   }
+   readonly=access==='ro'||(!keyboardEnabled&&!mouseEnabled);s.handle=handle;s.source=avcMode?name+' · H.264':name;
+   if(arm)release();
+   last=0;count=0;qualityStart=null;mark=performance.now();status();renderMode();put('D');
+   return;
+  }
+  // Acknowledge receipt for backpressure. Decoding never holds up input.
+  if(v.readyState===1)v.send('A');
+  meter.receive(avcMode?e.data.byteLength:e.data.size);
+  if(avcMode){try{player.push(e.data)}catch(e){fallback(e.message)}return}
+  const frame={blob:e.data,epoch};
+  if(decoding){if(queued)meter.drop();queued=frame;}
+  else draw(frame);
+ };
+}
+$('full').onclick=()=>screenEl.requestFullscreen().catch(()=>note('浏览器不支持全屏'));
+$('native').onclick=()=>{$('native').textContent=screenEl.classList.toggle('native')?'适应窗口':'原始尺寸'};
+function take(){
+ if(readonly||!live())return;
+ screenEl.focus({preventScroll:true});arm=true;renderMode();
+}
+const codes={Enter:40,Escape:41,Backspace:42,Tab:43,Space:44,Minus:45,Equal:46,BracketLeft:47,BracketRight:48,Backslash:49,Semicolon:51,Quote:52,Backquote:53,Comma:54,Period:55,Slash:56,CapsLock:57,Insert:73,Home:74,PageUp:75,Delete:76,End:77,PageDown:78,ArrowRight:79,ArrowLeft:80,ArrowDown:81,ArrowUp:82,NumLock:83,NumpadDivide:84,NumpadMultiply:85,NumpadSubtract:86,NumpadAdd:87,NumpadEnter:88,NumpadDecimal:99,ContextMenu:101,IntlBackslash:100,ScrollLock:71,Pause:72};
+for(let i=0;i<26;i++)codes['Key'+String.fromCharCode(65+i)]=4+i;
+for(let i=0;i<10;i++)codes['Digit'+((i+1)%10)]=30+i;
+for(let i=0;i<10;i++)codes['Numpad'+((i+1)%10)]=89+i;
+for(let i=1;i<=12;i++)codes['F'+i]=57+i;
+const modCodes=['ControlLeft','ShiftLeft','AltLeft','MetaLeft','ControlRight','ShiftRight','AltRight','MetaRight'];
+function keyEvent(e){
+ if(!arm||!live())return;
+ if(!keyboardEnabled){if(e.altKey&&e.ctrlKey)release();return}
+ e.preventDefault();if(e.repeat)return;
+ const down=e.type==='keydown',i=modCodes.indexOf(e.code),k=codes[e.code];
+ if(i>=0){
+   mods=down?mods|(1<<i):mods&~(1<<i);
+   if(down&&(mods&0x11)&&(mods&0x44)){release();return}
+ }
+ else if(k){if(down&&keys.size<6)keys.add(k);else if(!down)keys.delete(k)}
+ else return;
+ const r=new Uint8Array(8);r[0]=mods;r.set([...keys],2);put(r);
+}
+screenEl.onkeydown=screenEl.onkeyup=keyEvent;
+screenEl.onblur=()=>{if(arm)release()};
+window.addEventListener('blur',release);window.addEventListener('pagehide',release);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+// clientX/Y and the current video/canvas rectangle are both in CSS pixels, also in
+// native scroll mode and fullscreen. Exclude object-fit:contain margins.
+function mapPoint(x,y,r,w,h,clamp){
+ if(!(r.width>0&&r.height>0&&w>0&&h>0))return null;
+ const scale=Math.min(r.width/w,r.height/h),width=w*scale,height=h*scale;
+ const u=(x-r.left-(r.width-width)/2)/width;
+ const v=(y-r.top-(r.height-height)/2)/height;
+ if(!clamp&&(u<0||u>=1||v<0||v>=1))return null;
+ const axis=a=>Math.round(Math.max(0,Math.min(1,a))*32767);
+ return [axis(u),axis(v)];
+}
+function point(e,clamp=false){
+ return mapPoint(e.clientX,e.clientY,surface.getBoundingClientRect(),frameWidth,frameHeight,clamp);
+}
+function sendPointer(p,mask,wheel=0){
+ if(!p||!arm||!live()||!mouseEnabled)return;
+ const [x,y]=p;
+ buttons=mask;
+ put(new Uint8Array([mask,x&255,x>>8,y&255,y>>8,wheel]));
+}
+function immediate(p,mask,wheel=0){
+ pending=null;
+ sendPointer(p,mask,wheel);
+}
+function move(p){
+ pending=p;
+ if(!raf)raf=requestAnimationFrame(()=>{
+   raf=0;if(pending)sendPointer(pending,buttons);pending=null;
+ });
+}
+function pointer(e){
+ if(readonly||!e.isPrimary||!live())return;
+ const down=e.type==='pointerdown',up=e.type==='pointerup';
+ const inside=point(e);
+ if(!arm&&!down)return;
+ if(!inside){if(arm)release();return}
+ if(down){
+   if(e.button<0||e.button>2)return;
+   e.preventDefault();take();
+   dragId=e.pointerId;screenEl.setPointerCapture(dragId);
+ }
+ if(!arm||(dragId!==null&&e.pointerId!==dragId))return;
+ const p=inside;
+ const mask=up||dragId===null?0:e.buttons&7;
+ // Send the destination before the press, so the first click lands correctly.
+ if(down)immediate(p,0);
+ if(down||up||buttons!==mask)immediate(p,mask);
+ else move(p);
+ if(up)dragId=null;
+}
+screenEl.onpointerdown=screenEl.onpointermove=screenEl.onpointerup=pointer;
+screenEl.onpointerleave=e=>{if(arm&&e.pointerType!=='touch')release()};
+screenEl.onpointercancel=screenEl.onlostpointercapture=e=>{
+ if(e.pointerId===dragId)release();
+};
+screenEl.addEventListener('wheel',e=>{
+ if(!arm||!live())return;
+ const p=point(e);if(!p){release();return}
+ e.preventDefault();immediate(p,buttons,-Math.sign(e.deltaY));
+},{passive:false});
+screenEl.oncontextmenu=e=>{if(arm)e.preventDefault()};
+screenEl.onauxclick=e=>e.preventDefault();
+setInterval(()=>{status();if(arm&&live())put('P')},500);
+async function boot(){
+ const query=new URLSearchParams(location.search).get('codec');
+ try{
+  const cfg=await api('config');
+  keyboardEnabled=cfg.usb.keyboard;mouseEnabled=cfg.usb.mouse;
+  avcMode=(query||cfg.video.codec)==='h264'&&cfg.video.source!=='uvc';
+ }catch{avcMode=query==='h264'}
+ cv.hidden=avcMode;
+ meter.mode(avcMode);
+ status();connect();
+}
+boot();
+try{const why=sessionStorage.getItem('kvm.reason');if(why){sessionStorage.removeItem('kvm.reason');note(why+'，已返回 MJPEG')}}catch{}
+</script>
+</html>
